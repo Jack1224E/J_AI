@@ -35,6 +35,8 @@ DOMAIN_RULES = [
      ["leetcode.com", "neetcode.io", "cp-algorithms.com", "geeksforgeeks.org"]),
     ("recipe", r"recipe|cook(ing|book)?|bake|baking|ingredients?|how (to|do i) make|food|dish|cake|bread|pasta|curry|soup|roast|sauce|cookie|marinade|grill|oven|kitchen|dinner|breakfast|dessert",
      ["seriouseats.com", "americastestkitchen.com", "nytimes.com", "kingarthurbaking.com", "bbcgoodfood.com", "epicurious.com"]),
+    ("ai_api", r"api credits?|free tier|no credit card|free api|rate limits?|pricing|tokens? per|llm api|inference api|generous.*(api|credits)|groq|together ai|fireworks ai|deepseek|openrouter|gemini api|claude api|openai api",
+     ["openai.com", "anthropic.com", "ai.google.dev", "groq.com", "together.ai", "fireworks.ai", "deepseek.com", "openrouter.ai", "huggingface.co", "cohere.com", "mistral.ai"]),
     ("programming", r"python|javascript|typescript|react|node\.?js|\bjava\b|c\+\+|\brust\b|golang|\bsql\b|\bbug\b|\bdebug|stack overflow|\bapi\b|\bgit\b|\bdocker\b|\bcss\b|\bhtml\b|regex|compile|library|framework",
      ["developer.mozilla.org", "stackoverflow.com", "docs.python.org", "react.dev", "github.com"]),
     ("academic", r"\bpaper\b|research|arxiv|journal|proof|theorem|meta-analysis|systematic review|peer-reviewed|dataset|study findings",
@@ -57,6 +59,11 @@ QUALITY = {
         "top": ["seriouseats.com", "americastestkitchen.com", "nytimes.com", "kingarthurbaking.com", "bbcgoodfood.com", "epicurious.com", "foodnetwork.com", "bonappetit.com", "saveur.com"],
         "good": ["allrecipes.com", "foodandwine.com", "thekitchn.com", "tasteofhome.com", "delish.com", "seriouseats.com"],
         "bad": ["pinterest.com", "facebook.com", "instagram.com", "tiktok.com", "quora.com", "reddit.com", "bestundertaking.net", "bestundertaking.com"],
+    },
+    "ai_api": {
+        "top": ["openai.com", "anthropic.com", "ai.google.dev", "aistudio.google.com", "cloud.google.com", "aws.amazon.com", "azure.microsoft.com", "groq.com", "together.ai", "fireworks.ai", "deepseek.com", "openrouter.ai", "huggingface.co", "cohere.com", "mistral.ai"],
+        "good": ["vercel.com", "developer.mozilla.org", "github.com", "docs.python.org"],
+        "bad": ["pinterest.com", "quora.com", "coursehero.com", "chegg.com"],
     },
     "programming": {
         "top": ["developer.mozilla.org", "docs.python.org", "react.dev", "nodejs.org", "go.dev", "rust-lang.org", "stackoverflow.com", "github.com", "learn.microsoft.com", "oracle.com"],
@@ -88,7 +95,7 @@ GENERIC_BAD = [
     "dictionary.com", "thefreedictionary.com", "merriam-webster.com", "bestbuy.com",
 ]
 FILLER_TITLE = ["top 10", "top 20", "best 10", "listicle", "ranked", "ultimate list", "cheat sheet"]
-SIGNAL_TITLE = ["editorial", "solution", "official", "documentation", "accepted", "guide", "recipe", "how to", "method", "reference"]
+SIGNAL_TITLE = ["editorial", "solution", "official", "documentation", "accepted", "guide", "recipe", "how to", "method", "reference", "pricing", "limits", "rate limits", "changelog"]
 
 STOPWORDS = {
     "the", "and", "for", "with", "how", "what", "why", "best", "solve", "solving",
@@ -135,6 +142,24 @@ def needs_web(query):
 def detect_domains(query):
     q = (query or "").lower()
     return [rule for rule in DOMAIN_RULES if re.search(rule[1], q)]
+
+
+def discovery_query(query, domain_names):
+    """Rewrite fuzzy user wording into a search engine query that actually works."""
+    text = (query or "").strip()
+    if "ai_api" in domain_names and re.search(r"free|credit|tier|no card", text, re.I):
+        low = text.lower()
+        vendors = [
+            name for name in (
+                "groq", "together", "fireworks", "deepseek", "openrouter",
+                "gemini", "claude", "openai", "anthropic", "hugging face",
+                "cohere", "mistral",
+            ) if name in low
+        ]
+        if vendors:
+            return " ".join(vendors[:2]) + " free API no credit card"
+        return "best free LLM API no credit card"
+    return text
 
 
 def _host_of(url):
@@ -186,6 +211,23 @@ def score_source(item, domains):
 
     tier = "TOP" if score >= 50 else "OK" if score >= 20 else "WEAK"
     return score, tier, reason
+
+
+def authority_of(item, domains):
+    """How first-hand/official this source is. Internal only, never shown."""
+    host = _host_of(item.get("url", ""))
+    tiers = {"top": set(GENERIC_TOP), "good": set(), "bad": set(GENERIC_BAD)}
+    for name in domains:
+        rule = QUALITY.get(name, {})
+        for key in tiers:
+            tiers[key].update(rule.get(key, []))
+    if item.get("priority_source"):
+        return 3
+    if _matches(host, tiers["top"]):
+        return 2
+    if _matches(host, tiers["good"]):
+        return 1
+    return 0
 
 
 def _fetch(url, data=None, headers=None, timeout=8):
@@ -445,6 +487,53 @@ def _python_docs_results(query, limit):
     return results[:limit]
 
 
+API_OFFICIAL_PAGES = {
+    "gemini": [("Gemini API rate limits", "https://ai.google.dev/gemini-api/docs/rate-limits")],
+    "google ai studio": [("Google AI Studio", "https://aistudio.google.com/")],
+    "groq": [("Groq API rate limits", "https://console.groq.com/docs/rate-limits")],
+    "together": [("Together AI rate limits", "https://docs.together.ai/docs/rate-limits")],
+    "fireworks": [("Fireworks AI pricing", "https://fireworks.ai/pricing")],
+    "deepseek": [("DeepSeek API docs", "https://platform.deepseek.com/api-docs/")],
+    "openrouter": [("OpenRouter limits", "https://openrouter.ai/docs/limits")],
+    "hugging face": [("Hugging Face inference providers", "https://huggingface.co/docs/inference-providers/index")],
+    "openai": [("OpenAI API pricing", "https://openai.com/api/pricing/")],
+    "anthropic": [("Anthropic API pricing", "https://www.anthropic.com/pricing#api")],
+    "cohere": [("Cohere pricing", "https://cohere.com/pricing")],
+    "mistral": [("Mistral AI pricing", "https://mistral.ai/pricing")],
+}
+
+
+def _api_official_results(query, limit=6):
+    """Known first-party pricing/docs pages for AI API questions."""
+    q = (query or "").lower()
+    results = []
+    for key, pages in API_OFFICIAL_PAGES.items():
+        if key not in q:
+            continue
+        for title, url in pages:
+            results.append({
+                "title": title,
+                "url": url,
+                "snippet": "First-party pricing or documentation page.",
+                "routed": True,
+                "priority_source": True,
+            })
+    if not results and re.search(r"free|credit|tier|no card", q):
+        for title, url in [
+            ("OpenAI API pricing", "https://openai.com/api/pricing/"),
+            ("Gemini API rate limits", "https://ai.google.dev/gemini-api/docs/rate-limits"),
+            ("Groq API rate limits", "https://console.groq.com/docs/rate-limits"),
+        ]:
+            results.append({
+                "title": title,
+                "url": url,
+                "snippet": "First-party pricing or documentation page.",
+                "routed": True,
+                "priority_source": True,
+            })
+    return results[:limit]
+
+
 def _jina_bing(query, limit):
     """Fetch Bing through Jina Reader: clean markdown, fewer IP blocks."""
     url = "https://r.jina.ai/http://www.bing.com/search?" + urllib.parse.urlencode({"q": query, "count": 12})
@@ -615,7 +704,9 @@ def _merge(items, routed_urls, domains, tokens):
         score, tier, reason = score_source(item, domains)
         if score < -10:
             continue
-        hay = (item.get("title", "") + " " + item.get("snippet", "") + " " + url).lower()
+        # Search snippets often echo the whole query. Judge relevance from the
+        # title and URL only, otherwise dictionary pages can look relevant.
+        hay = (item.get("title", "") + " " + url).lower()
         matches = sum(1 for token in tokens if token in hay)
         is_routed = bool(item.get("routed") or item.get("direct") or url in routed_urls)
         # Relevance gate: generic search engines love to return unrelated pages.
@@ -624,13 +715,19 @@ def _merge(items, routed_urls, domains, tokens):
                 continue
             if len(tokens) >= 4 and matches < 2 and score < 50:
                 continue
+        authority = authority_of(item, domains)
+        fresh = 1 if re.search(r"20(2[4-9]|3\d)", (item.get("title", "") + " " + url).lower()) else 0
         item["url"] = url
         item.update({
-            "score": score + (matches * 4) + (30 if item.get("direct") else 0),
+            "score": score + (matches * 4) + (30 if item.get("direct") else 0)
+                     + (14 * authority) + (3 * fresh),
             "tier": tier,
             "reason": reason,
             "matches": matches,
             "routed": is_routed,
+            "authority": authority,
+            "priority_source": bool(item.get("priority_source")),
+            "fresh": bool(fresh),
         })
         merged.append(item)
     merged.sort(key=lambda x: (-x["score"], -x.get("matches", 0)))
@@ -654,8 +751,9 @@ def web_search(query, limit=6, with_quality=False, progress=None, deep=False):
         progress("Scanning the web")
 
     tokens = _tokens(query)
-    domains = detect_domains(query)[:1]
+    domains = detect_domains(query)[:2]
     domain_names = [rule[0] for rule in domains]
+    discovery = discovery_query(query, domain_names)
     urls = scraper.extract_urls(query)
 
     # Everything runs at once. One flaky backend no longer holds up the answer.
@@ -663,34 +761,37 @@ def web_search(query, limit=6, with_quality=False, progress=None, deep=False):
     tasks = []
     if not urls:
         if SEARXNG_URL:
-            tasks.append(("searxng", lambda: _searxng(query, limit)))
+            tasks.append(("searxng", lambda: _searxng(discovery, limit)))
         tasks.extend([
-            ("duckduckgo", lambda: _duckduckgo(query, limit)),
-            ("jina_bing", lambda: _jina_bing(query, limit)),
-            ("bing", lambda: _bing(query, limit)),
-            ("ddg_api", lambda: _ddg_api(query, limit)),
-            ("wikipedia", lambda: _wikipedia(query, limit)),
+            ("duckduckgo", lambda: _duckduckgo(discovery, limit)),
+            ("jina_bing", lambda: _jina_bing(discovery, limit)),
+            ("bing", lambda: _bing(discovery, limit)),
+            ("ddg_api", lambda: _ddg_api(discovery, limit)),
+            ("wikipedia", lambda: _wikipedia(discovery, limit)),
         ])
 
     routed_urls = set()
     if domains and not urls:
-        rule = domains[0]
-        if rule[0] == "dsa":
-            tasks.append(("leetcode", lambda: _leetcode_results(query, 5)))
-        if rule[0] == "programming":
-            tasks.append(("python_docs", lambda: _python_docs_results(query, 3)))
-        for site in rule[2][:2]:
-            host = site.replace("www.", "")
+        for rule in domains[:2]:
+            name = rule[0]
+            if name == "dsa":
+                tasks.append(("leetcode", lambda: _leetcode_results(query, 5)))
+            if name == "programming":
+                tasks.append(("python_docs", lambda: _python_docs_results(query, 3)))
+            if name == "ai_api":
+                tasks.append(("api_official", lambda: _api_official_results(query, 6)))
+            for site in rule[2][:3]:
+                host = site.replace("www.", "")
 
-            def site_search(site=site, host=host):
-                extra = _jina_bing(f"site:{site} {query[:160]}", 4)
-                for item in extra:
-                    if host in item.get("url", ""):
-                        item["routed"] = True
-                        routed_urls.add(item["url"])
-                return extra
+                def site_search(site=site, host=host):
+                    extra = _jina_bing(f"site:{site} {discovery[:160]}", 4)
+                    for item in extra:
+                        if host in item.get("url", ""):
+                            item["routed"] = True
+                            routed_urls.add(item["url"])
+                    return extra
 
-            tasks.append((f"site:{site}", site_search))
+                tasks.append((f"site:{site}", site_search))
 
     found = _parallel(tasks, budget=7.0)
 

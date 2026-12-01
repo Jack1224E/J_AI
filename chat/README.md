@@ -27,6 +27,13 @@ results are thin, a neutral note goes to both the model and the UI and confidenc
 is lowered without labelling sources. The collapsed sources panel shows each
 source's title, domain, and how many pages were actually read.
 
+Answer length follows the prompt instead of being fixed: a one-line request stays
+one line, while deep, comparative, or technical questions get a developed answer
+with reasoning, examples, caveats, and citations. Search also runs a source-priority
+layer: detected domains such as AI API pricing, high-stakes, academic, recipes, and
+DSA get first-party and authority pages looked up first, and those pages are ranked
+ahead of generic results before the crawler reads them.
+
 The UI has a light/dark theme toggle in the header; the choice is saved locally.
 Loading uses a CSS-only 3D orb in the status pill and above the live answer, with
 subtle 3D depth on message entrances, cards, menus, and buttons. Source labels
