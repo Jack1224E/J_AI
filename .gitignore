@@ -1,0 +1,22 @@
+# Secrets and local runtime data
+.env
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Verity local state
+chat/knowledge.db
+chat/knowledge.db-wal
+chat/knowledge.db-shm
+chat/.leetcode-cache.json
+chat/uploads/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

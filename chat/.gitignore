@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.pyc
+knowledge.db
+knowledge.db-wal
+knowledge.db-shm
+.leetcode-cache.json
+uploads/
