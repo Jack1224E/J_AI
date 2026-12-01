@@ -895,6 +895,7 @@ async function send(text) {
 }
 
 async function startReply(chat, reply, attachments = [], lesson = null, syntheticMessages = null) {
+  const chatId = chat.id;
   state.stick = true;
   setStreaming(true);
   status('Searching the web…', 'busy');
@@ -938,6 +939,14 @@ async function startReply(chat, reply, attachments = [], lesson = null, syntheti
         if (!line) continue;
         let event;
         try { event = JSON.parse(line.slice(5).trim()); } catch (_) { continue; }
+
+        // If the user switched chats mid-stream, never paint old-chat events
+        // into the current conversation.
+        if (activeChat()?.id !== chatId) {
+          if (liveEl) delete liveEl.dataset.live;
+          finished = true;
+          break;
+        }
 
         if (event.error) { reply.error = event.error; finished = true; break; }
         if (event.model) reply.model = event.model;

@@ -848,9 +848,15 @@ def web_search(query, limit=6, with_quality=False, progress=None, deep=False):
                 merged = merged[:max(limit, 6)]
 
     # Last resort: pages Verity has already read and stored locally.
+    # Strict gate here too: never poison an answer with loosely matched pages.
     used_knowledge = False
     if not merged:
-        merged = scraper.search_knowledge(query, limit=5)
+        saved = scraper.search_knowledge(query, limit=8)
+        merged = [
+            item for item in saved
+            if any(token in (item.get("title", "") or "").lower() for token in tokens)
+            and _relevant(item, tokens)
+        ][:5]
         used_knowledge = bool(merged)
 
     warning = None

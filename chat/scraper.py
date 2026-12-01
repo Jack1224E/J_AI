@@ -780,7 +780,12 @@ def relevant_passages(text, query="", max_chars=1900):
 
 
 def search_knowledge(query, limit=5):
-    """Full-text search over everything Verity has already read."""
+    """Full-text search over pages Verity has actually read.
+
+    FTS OR matching alone is too loose: one common word like 'world' or 'free'
+    can pull in completely unrelated saved pages. Every hit must also cover a
+    meaningful share of the query terms, with at least one in the title.
+    """
     terms = _tokens(query)
     if not terms:
         return []
@@ -792,7 +797,7 @@ def search_knowledge(query, limit=5):
             """SELECT p.url, p.title, p.text, p.published, p.fetched_at, bm25(pages_fts) AS rank
                FROM pages_fts JOIN pages p ON p.url = pages_fts.url
                WHERE pages_fts MATCH ? ORDER BY rank LIMIT ?""",
-            (match, max(1, min(limit, 10))),
+            (match, max(12, limit * 4)),
         ).fetchall()
         con.close()
     except Exception:
@@ -802,13 +807,25 @@ def search_knowledge(query, limit=5):
             rows = con.execute(
                 """SELECT url,title,text,published,fetched_at,0 AS rank FROM pages
                    WHERE lower(title) LIKE ? OR lower(text) LIKE ? LIMIT ?""",
-                (like, like, limit),
+                (like, like, max(12, limit * 4)),
             ).fetchall()
             con.close()
         except Exception:
             rows = []
     results = []
+    needed = 2 if len(terms) >= 3 else 1
+    fresh_cutoff = time.time() - 30 * 86400
     for row in rows:
+        if (row["fetched_at"] or 0) < fresh_cutoff:
+            continue
+        title = row["title"] or ""
+        blob = (title + " " + (row["text"] or "")[:4000]).lower()
+        hits = sum(1 for term in terms if term in blob)
+        title_hits = sum(1 for term in terms if term in title.lower())
+        if hits < needed:
+            continue
+        if len(terms) >= 3 and title_hits == 0:
+            continue
         results.append({
             "url": row["url"],
             "title": row["title"],
@@ -822,7 +839,7 @@ def search_knowledge(query, limit=5):
             "chars": len(row["text"] or ""),
             "source": "knowledge",
         })
-    return results
+    return results[:limit]
 
 
 def enrich(results, query="", max_pages=4, budget=12.0):
